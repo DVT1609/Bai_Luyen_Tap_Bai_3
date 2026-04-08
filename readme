@@ -1,0 +1,46 @@
+*Bài 3 này là nâng cấp hơn của bài 2, dựa vào bài 2 nhưng kết hợp thêm aerospike
+*Mục đích làm bài này:
+Hiện tại, bài 3 của bạn đang hoạt động như sau:
+-Mỗi khi có ai đó vào xem thông tin User (gọi API GetUserById), App của bạn lại phải chạy vào MySQL để tìm.
+-Vấn đề: MySQL lưu dữ liệu trên ổ cứng. Nếu có 1 triệu người cùng lúc vào xem một User nổi tiếng, MySQL 
+sẽ phải đọc ổ cứng liên tục $\rightarrow$ Quá tải, App bị chậm hoặc sập.
+-Giải pháp (Bài 1): Bạn dùng Aerospike làm một cái "túi áo".Cái gì hay dùng thì bạn nhét vào túi áo 
+(Aerospike - lưu trên RAM/SSD tốc độ cực cao) Lần sau ai hỏi, bạn móc túi áo ra đưa luôn, không cần 
+chạy vào kho (MySQL) để lục tìm nữa.
+
+Bài 3: Xây dựng cơ chế "Đọc nhanh" (Cache-aside) cho thông tin User
+Bạn sẽ sửa hàm GetUserById trong file user_handler.go để nó hoạt động theo 5 bước sau:
+
+Bước 1: Kiểm tra "Túi áo" (Aerospike)
+-Khi nhận được id từ URL:
+-Bạn tạo một cái Key trong Aerospike dựa trên cái id đó.
+-Bạn dùng lệnh Get để hỏi Aerospike: "Ông có dữ liệu của User này không?".
+
+Bước 2: Nếu có dữ liệu (Cache Hit)
+-Aerospike trả về dữ liệu cực nhanh.
+-Bạn dùng dữ liệu đó trả về cho người dùng luôn qua c.JSON().
+-Kết thúc hàm tại đây. (Không thèm đụng vào MySQL nữa).
+
+Bước 3: Nếu không có dữ liệu (Cache Miss)
+-Aerospike báo lỗi "Key not found".
+-Lúc này bạn mới dùng d.DB.First() để tìm trong MySQL.
+
+Bước 4: Nạp vào "Túi áo" (Update Cache)
+-Nếu MySQL tìm thấy User:
+--Bạn dùng lệnh Put để lưu User đó vào Aerospike.
+--Quan trọng: Bạn cài đặt TTL = 300 giây. Nghĩa là sau 5 phút, cái User 
+này trong "túi áo" sẽ tự biến mất (để dành chỗ cho người khác).
+
+Bước 5: Trả về kết quả
+-Trả về dữ liệu vừa lấy từ MySQL cho người dùng.
+
+Gợi ý làm bài:
+Để làm được 5 bước trên, bạn cần chuẩn bị các "vũ khí" sau:
+-Kết nối: Trong main.go, bạn phải tạo thêm một kết nối tới Aerospike (giống như cách bạn làm với MySQL) và truyền nó vào UserHandler.
+-Định nghĩa Key: Trong Aerospike, mỗi bản ghi cần một Key.
+--Cú pháp: key, _ := as.NewKey("namespace", "set", "giá trị id").
+-Chính sách lưu trữ (WritePolicy): Để cài được TTL 300 giây, bạn cần tạo một WritePolicy.
+--Gợi ý: policy := as.NewWritePolicy(0, 300). Số 300 chính là số giây dữ liệu được phép sống.
+-Ép kiểu (Binding):
+--Khi lưu (Put): Bạn truyền Struct User vào.
+--Khi lấy (Get): Bạn tạo một Struct User trống và dùng record.Bins để đổ dữ liệu vào.

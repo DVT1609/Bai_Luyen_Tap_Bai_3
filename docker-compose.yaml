@@ -1,0 +1,40 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: 
+    container_name: golang_app_bai_3
+    ports:
+      -"3000:3000"
+    restart: always
+    volumes:
+      -.:/app
+    working_dir: /app
+    env_file: 
+    - .env
+    depends_on:
+      - mysql
+
+  mysql:
+    image: mysql:9.6
+    restart: always
+    env_file: 
+    - .env
+    ports:
+      -"3306:3306"
+    volumes:
+    -mysql_data: var/lir/mysql
+
+  phpmydamin:
+    image: phpmydamin/phpmydamin
+    container_name: phpmydamin_bai_3
+    restart: always
+    environment:
+      - PMA_HOST: mysql
+      - PMA_PORTS: 3306x`
+    ports:
+      - "8081:80"
+    depends_on:
+      - mysql
+
+  
